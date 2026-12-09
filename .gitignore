@@ -1,3 +1,11 @@
+# Python and development tools
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.idea/
+
 # Windows image file caches
 Thumbs.db
 ehthumbs.db

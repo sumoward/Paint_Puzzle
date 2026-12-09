@@ -1,150 +1,118 @@
-# !/usr/bin/env python3.4.3
-#
-# Puzzle Solution
-#
+"""Solve paint-finish puzzles from an input file."""
 
-import itertools
-import sys
+import argparse
+from collections import deque
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 
-
-class FileReadError(Exception):
-    """Risen on error with reading in of file"""
-
-    def __str__(self):
-        return "Error reading in file, " + self.args[0]
+Preference = tuple[int, int]
 
 
-class Paint(object):
-    """
-    Class to handle a paint puzzle
-    """
+class FileReadError(ValueError):
+    """The input does not follow the puzzle format."""
 
-    def __init__(self, text=None):
-        """
-        :param text: the location of the input file
-        """
-        self.text = text
-        self.cases = {}
-        self.test_cases = 0
 
-    def parse(self):
-        """
-        Read in a file to a dictionary
-        :return: a dictionary of cases
-        """
-        with open(self.text, 'r') as infile:
-            # get the number of test cases we have
-            try:
-                error_message = 'The structure of the data is incorrect'
-                self.test_cases = int(infile.readline())
-                for case in range(1, self.test_cases + 1):
-                    self.cases[case] = {}
-                    number_of_colours = infile.readline()
-                    if not number_of_colours:
-                        raise FileReadError(error_message)
-                    self.cases[case]['number_of_colours'] = int(number_of_colours)
-                    number_of_customers = infile.readline()
-                    if not number_of_customers:
-                        raise FileReadError(error_message)
-                    number_of_customers = int(number_of_customers)
-                    self.cases[case]['number_of_customers'] = number_of_customers
-                    total_preferences = 0
-                    for line in range(number_of_customers):
-                        data = infile.readline()
-                        if not data:
-                            raise FileReadError(error_message)
-                        # remove \n
-                        number_of_customer_preferences, customer_preferences = data[:-1].split(' ', 1)
-                        number_of_customer_preferences = int(number_of_customer_preferences)
-                        total_preferences += number_of_customer_preferences
-                        if total_preferences > 3000:
-                            raise FileReadError('This test case is too large and will not proceed')
-                        # check the number of tuples  matches the number of declared preferences
-                        customer_preferences = customer_preferences.split()
-                        if len(customer_preferences) / 2 != number_of_customer_preferences:
-                            raise FileReadError(error_message)
-                        # convert to ints
-                        first_element = [int(pref) for pref in customer_preferences[0::2]]
-                        second_element = [int(pref) for pref in customer_preferences[1::2]]
-                        # create tuples
-                        zipped = zip(first_element, second_element)
-                        self.cases[case][line] = list(zipped)
-            except ValueError as err:
-                raise FileReadError(error_message)
+@dataclass(frozen=True)
+class Case:
+    color_count: int
+    customers: tuple[tuple[Preference, ...], ...]
 
-    def handle_case(self, case):
-        """
-        A batch with all colors in glossy variety.
-        Then, it switches from glossy to matte one by one and checks if the solution satisfies. If it does, stop
-        :param case: the case we are looking at
-        :return: the solution or string
-        """
-        colours = case['number_of_colours']
-        solutions = self.build_potential_solutions(colours)
 
-        for solution in solutions:
-            if self.check_solution(solution, case):
-                return solution
-        return 'IMPOSSIBLE'
+def parse_cases(lines: Iterable[str]) -> list[Case]:
+    """Read and validate all declared cases before solving any of them."""
+    source = enumerate(lines, start=1)
 
-    def build_potential_solutions(self, colours):
-        """
-        Change the solution  on one index
-        :param colours: the number of colour combinations
-        :return: solution
-        """
-        # all possible combinations of of gloss, matte over the range of colors
-        combo = list(itertools.product(range(2), repeat=colours))
-        # sort by lowest number of matte
-        combo.sort(key=lambda y: sum(y))
-        for solution in combo:
-            yield solution
-
-    def check_solution(self, solution, case):
-        """
-        Check the solution meets the needs of our customer
-        :param solution:
-        :param case:
-        :return: Boolean
-        """
-        colours = case['number_of_colours']
-        customers = case['number_of_customers']
-        # create tuple for comparison with customer
-        solution = list(zip(range(1, colours + 1), solution))
-        for customer in range(customers):
-            # check each tuple in the solution to see if it is a customers choice
-            choice_present = [choice for choice in case[customer] if choice in solution]
-            if not choice_present:
-                return False
-        return True
-
-    def main(self):
-        """
-        Print the solutions for all cases
-        """
+    def read_values(label: str) -> tuple[int, list[int]]:
+        record = next(source, None)
+        if record is None:
+            raise FileReadError(f"expected {label}, got end of file")
+        line_number, line = record
         try:
-            self.parse()
-        except FileReadError as error:
-            return error.__str__
-        results = []
-        for case in range(1, self.test_cases + 1):
-            solution = self.handle_case(self.cases[case])
-            if solution != 'IMPOSSIBLE':
-                solution = ' '.join([str(val) for val in solution])
-            reply = 'Case #' + str(case) + ': ' + solution
-            results.append(reply)
-        for result in results:
-            print(result)
+            return line_number, [int(token) for token in line.split()]
+        except ValueError as error:
+            raise FileReadError(f"line {line_number}: expected integers for {label}") from error
+
+    def read_count(label: str, minimum: int) -> int:
+        line_number, values = read_values(label)
+        if len(values) != 1 or values[0] < minimum:
+            raise FileReadError(f"line {line_number}: {label} must be one integer >= {minimum}")
+        return values[0]
+
+    cases = []
+    for _ in range(read_count("case count", 0)):
+        color_count = read_count("color count", 1)
+        customers = []
+        for _ in range(read_count("customer count", 0)):
+            line_number, values = read_values("customer preferences")
+            if not values or values[0] < 1 or len(values) != 1 + 2 * values[0]:
+                raise FileReadError(f"line {line_number}: expected a positive count and that many pairs")
+            preferences = tuple(zip(values[1::2], values[2::2]))
+            if any(not 1 <= color <= color_count or finish not in (0, 1) for color, finish in preferences):
+                raise FileReadError(f"line {line_number}: color or finish out of range")
+            if len(set(preferences)) != len(preferences):
+                raise FileReadError(f"line {line_number}: duplicate preference pair")
+            if sum(finish for _, finish in preferences) > 1:
+                raise FileReadError(f"line {line_number}: at most one matte preference is allowed")
+            customers.append(preferences)
+        cases.append(Case(color_count, tuple(customers)))
+
+    for line_number, line in source:
+        if line.strip():
+            raise FileReadError(f"line {line_number}: unexpected data after the last case")
+    return cases
 
 
-if __name__ == '__main__':
+def solve(case: Case) -> list[int] | None:
+    """Return the unique minimum-matte assignment, or None if impossible."""
+    finishes = [0] * case.color_count
+    glossy_customers: list[list[int]] = [[] for _ in finishes]
+    glossy_remaining = [0] * len(case.customers)
+    matte_choice: list[int | None] = [None] * len(case.customers)
+
+    for customer, preferences in enumerate(case.customers):
+        for color, finish in preferences:
+            index = color - 1
+            if finish == 0:
+                glossy_customers[index].append(customer)
+                glossy_remaining[customer] += 1
+            else:
+                matte_choice[customer] = index
+
+    forced = deque(customer for customer, count in enumerate(glossy_remaining) if count == 0)
+    while forced:
+        customer = forced.popleft()
+        color = matte_choice[customer]
+        if color is None:
+            return None
+        if finishes[color] == 1:
+            continue
+        finishes[color] = 1
+        for affected in glossy_customers[color]:
+            glossy_remaining[affected] -= 1
+            if glossy_remaining[affected] == 0:
+                forced.append(affected)
+
+    return finishes
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("filename", type=Path, help="path to the puzzle input file")
+    args = parser.parse_args(argv)
+
     try:
-        if len(sys.argv) > 1:
-            paint = Paint(sys.argv[1])
-            paint.main()
-        else:
-            print('Please supply a file for input, format is : Python3 solve_paint_puzzle.py FILENAME')
-    except IOError as er:
-        print(er)
+        with args.filename.open(encoding="utf-8") as source:
+            cases = parse_cases(source)
+    except (OSError, UnicodeError, FileReadError) as error:
+        parser.error(f"{args.filename}: {error}")
+
+    for number, case in enumerate(cases, start=1):
+        solution = solve(case)
+        result = "IMPOSSIBLE" if solution is None else " ".join(map(str, solution))
+        print(f"Case #{number}: {result}")
+    return 0
 
 
+if __name__ == "__main__":
+    raise SystemExit(main())

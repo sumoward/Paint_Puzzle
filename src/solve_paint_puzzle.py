@@ -4,7 +4,6 @@ import argparse
 from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 Preference = tuple[int, int]
 
@@ -98,11 +97,11 @@ def solve(case: Case) -> list[int] | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("filename", type=Path, help="path to the puzzle input file")
+    parser.add_argument("filename", help="path to the puzzle input file")
     args = parser.parse_args(argv)
 
     try:
-        with args.filename.open(encoding="utf-8") as source:
+        with open(args.filename, encoding="utf-8") as source:
             cases = parse_cases(source)
     except (OSError, UnicodeError, FileReadError) as error:
         parser.error(f"{args.filename}: {error}")

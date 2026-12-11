@@ -125,3 +125,12 @@ def test_cli_reports_input_errors(filename, error):
     assert result.returncode == 2
     assert result.stdout == ""
     assert error in result.stderr
+
+
+@pytest.mark.parametrize("suffix", ["/", "/."])
+def test_cli_rejects_file_path_requiring_directory(suffix):
+    filename = f"{SRC / 'test1'}{suffix}"
+    result = subprocess.run([sys.executable, SCRIPT, filename], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert filename in result.stderr
